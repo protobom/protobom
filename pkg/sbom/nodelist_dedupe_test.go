@@ -55,6 +55,7 @@ func TestHashesConflict(t *testing.T) {
 		want bool
 	}{
 		"same value":      {dedupePkg("a", "", "h1"), dedupePkg("b", "", "h1"), false},
+		"same hex case":   {dedupePkg("a", "", "abcdef"), dedupePkg("b", "", "ABCDEF"), false},
 		"different value": {dedupePkg("a", "", "h1"), dedupePkg("b", "", "h2"), true},
 		"no shared algo": {
 			dedupePkg("a", "", "h1"),
@@ -126,8 +127,9 @@ func TestSameComponent(t *testing.T) {
 		a, b *Node
 		want bool
 	}{
-		"same sha256":                 {dedupePkg("a", "pkg:x/a@1", "h1"), dedupePkg("b", "pkg:x/b@2", "h1"), true},
-		"different sha256, same purl": {dedupePkg("a", "pkg:x/a@1", "h1"), dedupePkg("b", "pkg:x/a@1", "h2"), false},
+		"same sha256":                    {dedupePkg("a", "pkg:x/a@1", "h1"), dedupePkg("b", "pkg:x/b@2", "h1"), true},
+		"same sha256 case-insensitively": {dedupePkg("a", "pkg:x/a@1", "abcdef"), dedupePkg("b", "pkg:x/b@2", "ABCDEF"), true},
+		"different sha256, same purl":    {dedupePkg("a", "pkg:x/a@1", "h1"), dedupePkg("b", "pkg:x/a@1", "h2"), false},
 		"no shared algorithm, same purl": {
 			dedupePkg("a", "pkg:x/a@1", "h1"),
 			&Node{Id: "b", Type: Node_PACKAGE, Identifiers: map[int32]string{int32(SoftwareIdentifierType_PURL): "pkg:x/a@1"}, Hashes: map[int32]string{int32(HashAlgorithm_SHA1): "s1"}},
@@ -185,6 +187,16 @@ func TestDedupe(t *testing.T) {
 		require.Equal(t, "s1", a.Hashes[int32(HashAlgorithm_SHA1)])
 		require.Equal(t, "h1", a.Hashes[int32(HashAlgorithm_SHA256)])
 		require.Len(t, a.Properties, 1)
+	})
+
+	t.Run("collapses matching hex digests regardless of case", func(t *testing.T) {
+		nl := &NodeList{Nodes: []*Node{
+			dedupePkg("lower", "pkg:x/lib@1", "872fc189e638ab1056555b03aaa38f68bcb54286e221aa646eb1129babf63c77"),
+			dedupePkg("upper", "pkg:x/lib@1", "872FC189E638AB1056555B03AAA38F68BCB54286E221AA646EB1129BABF63C77"),
+		}}
+
+		require.Equal(t, map[string]string{"upper": "lower"}, nl.Dedupe(nil))
+		require.Equal(t, []string{"lower"}, dedupeIDs(nl.Nodes))
 	})
 
 	t.Run("a hashless node cannot bridge conflicting hashes", func(t *testing.T) {

@@ -368,6 +368,23 @@ func TestSPDX23SpecialRelationshipTargets(t *testing.T) {
 	require.Equal(t, []*sbom.Edge{{Type: sbom.Edge_dependsOn, From: "a", To: []string{"b"}}}, doc.NodeList.Edges)
 }
 
+func TestSPDX23DescribedByRelationshipSetsRoot(t *testing.T) {
+	doc, err := NewSPDX23().Unserialize(strings.NewReader(`{
+		"spdxVersion": "SPDX-2.3", "dataLicense": "CC0-1.0", "SPDXID": "SPDXRef-DOCUMENT",
+		"name": "x", "documentNamespace": "https://example.com/x",
+		"creationInfo": {"created": "2020-01-01T00:00:00Z", "creators": ["Tool: test"]},
+		"packages": [
+			{"name": "a", "SPDXID": "SPDXRef-a", "downloadLocation": "NOASSERTION"}
+		],
+		"relationships": [
+			{"spdxElementId": "SPDXRef-a", "relatedSpdxElement": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBED_BY"}
+		]
+	}`), &native.UnserializeOptions{}, nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"a"}, doc.NodeList.RootElements)
+	require.Empty(t, doc.NodeList.Edges)
+}
+
 // Authors, suppliers and originators come back with their email split off
 // the "name (email)" string SPDX 2 states them with.
 func TestSPDX23ActorsWithEmails(t *testing.T) {

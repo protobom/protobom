@@ -171,6 +171,9 @@ func (s *CDX) Serialize(bom *sbom.Document, serializeopts *native.SerializeOptio
 			rootComp.Components = subtree
 			topComponents = append(topComponents, *rootComp)
 		}
+		if err := appendUnplacedComponents(bom.NodeList, children, components, &seen, &topComponents); err != nil {
+			return nil, fmt.Errorf("building unplaced component trees: %w", err)
+		}
 		doc.Components = &topComponents
 	} else {
 		rootNode := bom.NodeList.GetNodeByID(bom.NodeList.RootElements[0])
@@ -181,11 +184,15 @@ func (s *CDX) Serialize(bom *sbom.Document, serializeopts *native.SerializeOptio
 		doc.Metadata.Component = s.nodeToComponent(rootNode)
 
 		// Extract the component tree
+		seen := map[string]struct{}{rootNode.Id: {}}
 		componentTree, err := recurseComponentComponents(
-			rootNode.Id, children, components, &map[string]struct{}{rootNode.Id: {}},
+			rootNode.Id, children, components, &seen,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("building component tree: %w", err)
+		}
+		if err := appendUnplacedComponents(bom.NodeList, children, components, &seen, componentTree); err != nil {
+			return nil, fmt.Errorf("building unplaced component trees: %w", err)
 		}
 		doc.Components = componentTree
 	}
@@ -326,6 +333,34 @@ func indexChildren(nl *sbom.NodeList) map[string][]string {
 		}
 	}
 	return children
+}
+
+// appendUnplacedComponents adds every node the root traversal did not place
+// as a top-level component, preserving any subtree reachable from it. The
+// component inventory must not depend on all relationships pointing away
+// from a root: child-to-parent relationships otherwise drop nodes even when
+// the dependency graph still references them.
+func appendUnplacedComponents(
+	nl *sbom.NodeList, children map[string][]string, components map[string]*cdx.Component,
+	seen *map[string]struct{}, out *[]cdx.Component, //nolint:gocritic
+) error {
+	for _, node := range nl.Nodes {
+		if _, ok := (*seen)[node.Id]; ok {
+			continue
+		}
+		component, ok := components[node.Id]
+		if !ok {
+			return fmt.Errorf("unable to find component for node %q", node.Id)
+		}
+		(*seen)[node.Id] = struct{}{}
+		subtree, err := recurseComponentComponents(node.Id, children, components, seen)
+		if err != nil {
+			return err
+		}
+		component.Components = subtree
+		*out = append(*out, *component)
+	}
+	return nil
 }
 
 // recurseComponentComponents builds the component subtree under start: its

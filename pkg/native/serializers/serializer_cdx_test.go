@@ -170,6 +170,35 @@ func TestEdgeTypeToScope(t *testing.T) {
 	}
 }
 
+func TestSerializeIncludesComponentsNotReachableFromRoot(t *testing.T) {
+	doc := &sbom.Document{
+		Metadata: &sbom.Metadata{Version: "1"},
+		NodeList: &sbom.NodeList{
+			Nodes: []*sbom.Node{
+				{Id: "root", Name: "root"},
+				{Id: "child", Name: "child"},
+				{Id: "orphan", Name: "orphan"},
+			},
+			Edges: []*sbom.Edge{
+				{Type: sbom.Edge_dependsOn, From: "child", To: []string{"root"}},
+			},
+			RootElements: []string{"root"},
+		},
+	}
+
+	out, err := NewCDX("1.6", "json").Serialize(doc, nil, nil)
+	require.NoError(t, err)
+	bom, ok := out.(*cdx.BOM)
+	require.True(t, ok)
+	require.NotNil(t, bom.Components)
+
+	names := []string{}
+	for _, component := range *bom.Components {
+		names = append(names, component.Name)
+	}
+	require.Equal(t, []string{"child", "orphan"}, names)
+}
+
 func TestSerializeComponentScope(t *testing.T) {
 	sut := NewCDX("1.5", "json")
 	doc := &sbom.Document{

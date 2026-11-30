@@ -145,8 +145,13 @@ func (s *CDX) Serialize(bom *sbom.Document, serializeopts *native.SerializeOptio
 	// Apply the scope relationships to the components.
 	applyScopeEdges(bom.NodeList, components)
 
-	// Clear the protobom generated bomrefs
-	clearAutoRefs(components)
+	// Clear the protobom generated bomrefs, except those needed to
+	// reference root components from the dependency graph.
+	preservedRefs := map[string]struct{}{}
+	for _, rootID := range bom.NodeList.RootElements {
+		preservedRefs[rootID] = struct{}{}
+	}
+	clearAutoRefs(components, preservedRefs)
 
 	if headless && len(bom.NodeList.RootElements) > 1 {
 		// Drop metadata.component entirely and promote each protobom root to
@@ -469,8 +474,11 @@ func sbomTypeToPhase(t sbom.DocumentType_SBOMType) (cdx.LifecyclePhase, bool) {
 // refs added by the protobom reader. These are added on CycloneDX ingestion
 // to all nodes that don't have them. To maintain the closest fidelity, we
 // clear their refs again before output to CDX
-func clearAutoRefs(comps map[string]*cdx.Component) {
+func clearAutoRefs(comps map[string]*cdx.Component, preserve map[string]struct{}) {
 	for i := range comps {
+		if _, ok := preserve[i]; ok {
+			continue
+		}
 		if strings.HasPrefix(comps[i].BOMRef, "protobom-") {
 			// Read the flags from the autogen reference
 			flags := strings.Split(comps[i].BOMRef, "--")

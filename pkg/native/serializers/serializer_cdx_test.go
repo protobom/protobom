@@ -170,6 +170,39 @@ func TestEdgeTypeToScope(t *testing.T) {
 	}
 }
 
+func TestSerializeAutoRootNodeDependencyEdges(t *testing.T) {
+	doc := sbom.NewDocument()
+	root := &sbom.Node{
+		Name:           "acme-service",
+		Version:        "1.0.0",
+		PrimaryPurpose: []sbom.Purpose{sbom.Purpose_APPLICATION},
+	}
+	doc.NodeList.AddRootNode(root)
+
+	dep := &sbom.Node{
+		Id:             "pkg:golang/golang.org/x/text@v0.21.0",
+		Name:           "golang.org/x/text",
+		Version:        "v0.21.0",
+		PrimaryPurpose: []sbom.Purpose{sbom.Purpose_LIBRARY},
+		Identifiers: map[int32]string{
+			int32(sbom.SoftwareIdentifierType_PURL): "pkg:golang/golang.org/x/text@v0.21.0",
+		},
+	}
+	require.NoError(t, doc.NodeList.RelateNodeAtID(dep, root.Id, sbom.Edge_dependsOn))
+
+	out, err := NewCDX("1.6", "json").Serialize(doc, nil, nil)
+	require.NoError(t, err)
+	bom, ok := out.(*cdx.BOM)
+	require.True(t, ok)
+
+	require.Equal(t, root.Id, bom.Metadata.Component.BOMRef)
+	require.NotNil(t, bom.Dependencies)
+	require.Contains(t, *bom.Dependencies, cdx.Dependency{
+		Ref:          root.Id,
+		Dependencies: &[]string{dep.Id},
+	})
+}
+
 func TestSerializeComponentScope(t *testing.T) {
 	sut := NewCDX("1.5", "json")
 	doc := &sbom.Document{

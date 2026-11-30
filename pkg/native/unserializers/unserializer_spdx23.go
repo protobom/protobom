@@ -116,6 +116,8 @@ func (u *SPDX23) unserializeDocument(spdxDoc *spdx23.Document, opts *native.Unse
 		// The SPDX go library surfaces the JSON top-level elements as relationships:
 		if r.RefA.ElementRefID == protospdx.DOCUMENT && strings.EqualFold(r.Relationship, "DESCRIBES") {
 			bom.NodeList.RootElements = append(bom.NodeList.RootElements, string(r.RefB.ElementRefID))
+		} else if r.RefB.ElementRefID == protospdx.DOCUMENT && strings.EqualFold(r.Relationship, "DESCRIBED_BY") {
+			bom.NodeList.RootElements = append(bom.NodeList.RootElements, string(r.RefA.ElementRefID))
 		} else {
 			bom.NodeList.AddEdge(u.relationshipToEdge(r))
 		}

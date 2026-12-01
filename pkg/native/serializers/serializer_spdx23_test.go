@@ -814,3 +814,44 @@ func TestSPDX23LicenseListVersion(t *testing.T) {
 	require.Equal(t, licenselist.ShortVersion(), spdxDoc.CreationInfo.LicenseListVersion)
 	require.Regexp(t, `^\d+\.\d+$`, spdxDoc.CreationInfo.LicenseListVersion)
 }
+
+func TestSPDX23SanitizesElementIDs(t *testing.T) {
+	purlID := "pkg:cargo/itoa@1.0.11?package-id=000cabec8808ac43"
+	fileID := "file:///src/main.rs"
+	validID := "already-valid.1"
+	doc := &sbom.Document{
+		Metadata: &sbom.Metadata{Id: "https://example.com/doc"},
+		NodeList: &sbom.NodeList{
+			Nodes: []*sbom.Node{
+				{Id: purlID, Type: sbom.Node_PACKAGE, Name: "itoa"},
+				{Id: fileID, Type: sbom.Node_FILE, Name: "main.rs"},
+				{Id: validID, Type: sbom.Node_PACKAGE, Name: "valid"},
+			},
+			Edges:        []*sbom.Edge{{Type: sbom.Edge_contains, From: purlID, To: []string{fileID}}},
+			RootElements: []string{purlID, validID},
+		},
+	}
+
+	out, err := NewSPDX23().Serialize(doc, &native.SerializeOptions{}, nil)
+	require.NoError(t, err)
+	spdxDoc, ok := out.(*spdx.Document)
+	require.True(t, ok)
+
+	packageID := string(spdxDoc.Packages[0].PackageSPDXIdentifier)
+	require.NotEqual(t, purlID, packageID)
+	require.Regexp(t, `^[A-Za-z0-9.-]+$`, packageID)
+	require.Regexp(t, `^[A-Za-z0-9.-]+$`, string(spdxDoc.Files[0].FileSPDXIdentifier))
+	require.Equal(t, validID, string(spdxDoc.Packages[1].PackageSPDXIdentifier))
+
+	seen := map[string]bool{}
+	for _, rel := range spdxDoc.Relationships {
+		for _, id := range []string{string(rel.RefA.ElementRefID), string(rel.RefB.ElementRefID)} {
+			if id != "" && id != protospdx.DOCUMENT {
+				require.Regexp(t, `^[A-Za-z0-9.-]+$`, id)
+				seen[id] = true
+			}
+		}
+	}
+	require.True(t, seen[packageID])
+	require.True(t, seen[validID])
+}

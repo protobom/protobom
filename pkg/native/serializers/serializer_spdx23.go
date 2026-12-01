@@ -1,6 +1,7 @@
 package serializers
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -100,6 +101,25 @@ func (s *SPDX23) Render(doc any, wr io.Writer, o *native.RenderOptions, _ any) e
 // unserializers write it into the protobom identifier, since the SPDX library
 // they use drops the "SPDXRef-" prefix.
 var spdxDocumentFragments = []string{"SPDXRef-" + protospdx.DOCUMENT, protospdx.DOCUMENT}
+
+func spdxSafeElementID(id string) common.ElementID {
+	valid := true
+	var sanitized strings.Builder
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' {
+			sanitized.WriteByte(c)
+		} else {
+			sanitized.WriteByte('-')
+			valid = false
+		}
+	}
+	if valid {
+		return common.ElementID(id)
+	}
+	hash := sha256.Sum256([]byte(id))
+	return common.ElementID(fmt.Sprintf("%s-%x", sanitized.String(), hash[:6]))
+}
 
 // spdxNamespaceFromProtobomID parses the protobom identifier and returns a string
 // suitable to use as an SPDX namespace. In SPDX, the namespace is what uniquely
@@ -272,7 +292,7 @@ func (s *SPDX23) Serialize(bom *sbom.Document, serializeopts *native.SerializeOp
 	for _, id := range bom.NodeList.RootElements {
 		rels = append(rels, &spdx.Relationship{
 			RefA:                common.MakeDocElementID("", protospdx.DOCUMENT),
-			RefB:                common.MakeDocElementID("", id),
+			RefB:                common.MakeDocElementID("", string(spdxSafeElementID(id))),
 			Relationship:        common.TypeRelationshipDescribe,
 			RelationshipComment: "",
 		})
@@ -293,8 +313,8 @@ func buildRelationships(bom *sbom.Document) ([]*spdx.Relationship, error) { //no
 	for _, e := range bom.NodeList.Edges {
 		for _, dest := range e.To {
 			rel := spdx.Relationship{
-				RefA:         common.MakeDocElementID("", e.From),
-				RefB:         common.MakeDocElementID("", dest),
+				RefA:         common.MakeDocElementID("", string(spdxSafeElementID(e.From))),
+				RefB:         common.MakeDocElementID("", string(spdxSafeElementID(dest))),
 				Relationship: edgeTypeToSPDXRel(e.Type),
 				// RelationshipComment: "",
 			}
@@ -313,7 +333,7 @@ func buildFiles(bom *sbom.Document) ([]*spdx.File, error) { //nolint:unparam
 
 		f := spdx.File{
 			FileName:           node.Name,
-			FileSPDXIdentifier: common.ElementID(node.Id),
+			FileSPDXIdentifier: spdxSafeElementID(node.Id),
 			FileTypes:          node.FileTypes,
 			Checksums:          []common.Checksum{},
 			LicenseConcluded:   node.LicenseConcluded,
@@ -377,7 +397,7 @@ func (s *SPDX23) buildPackages(
 		p := spdx.Package{
 			IsUnpackaged:          false,
 			PackageName:           node.Name,
-			PackageSPDXIdentifier: common.ElementID(node.Id),
+			PackageSPDXIdentifier: spdxSafeElementID(node.Id),
 			PackageVersion:        node.Version,
 			PackageFileName:       node.FileName,
 			// PackageSupplier:             &common.Supplier{},
@@ -545,7 +565,7 @@ func (s *SPDX23) buildPackages(
 					AnnotationDate: "1970-01-01T00:00:00Z",
 					AnnotationType: "OTHER",
 					AnnotationSPDXIdentifier: common.DocElementID{
-						ElementRefID: common.ElementID(node.Id),
+						ElementRefID: spdxSafeElementID(node.Id),
 					},
 					AnnotationComment: string(jsonProperty),
 				})

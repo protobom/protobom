@@ -49,6 +49,8 @@ func (ha HashAlgorithm) ToSPDX() common.ChecksumAlgorithm {
 	switch ha {
 	case HashAlgorithm_ADLER32:
 		return common.ADLER32
+	case HashAlgorithm_MD2:
+		return common.MD2
 	case HashAlgorithm_MD4:
 		return common.MD4
 	case HashAlgorithm_MD5:
@@ -89,6 +91,8 @@ func HashAlgorithmFromSPDX(spdxAlgo common.ChecksumAlgorithm) HashAlgorithm {
 	switch spdxAlgo {
 	case common.ADLER32:
 		return HashAlgorithm_ADLER32
+	case common.MD2:
+		return HashAlgorithm_MD2
 	case common.MD4:
 		return HashAlgorithm_MD4
 	case common.MD5:
@@ -210,7 +214,7 @@ func HashAlgorithmFromSPDX3(spdxAlgo string) HashAlgorithm {
 	case "blake3":
 		return HashAlgorithm_BLAKE3
 	default:
-		// TODO(degradation): the SPDX 3 vocabulary also names adler32,
+		// TODO(degradation): the SPDX 3 vocabulary also names
 		// crystalsDilithium, crystalsKyber, falcon and sha3_224, which
 		// protobom has no algorithm for.
 		return HashAlgorithm_UNKNOWN

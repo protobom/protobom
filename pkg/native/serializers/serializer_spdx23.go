@@ -507,21 +507,24 @@ func (s *SPDX23) buildPackages(
 			})
 		}
 
-		if len(node.Suppliers) > 0 {
+		// SPDX writes an actor as its name, so a supplier or originator
+		// without one cannot be written: tools-golang refuses to encode the
+		// empty string, which would fail the whole document.
+		if supplier := firstNamedPerson(node.Suppliers); supplier != nil {
 			// TODO(degradation): URL, Phone are lost if set
 			// TODO(degradation): If is more than one supplier, it will be lost
 			p.PackageSupplier = &spdx.Supplier{
-				Supplier:     node.Suppliers[0].ToSPDX2ClientString(),
-				SupplierType: node.Suppliers[0].ToSPDX2ClientOrg(),
+				Supplier:     supplier.ToSPDX2ClientString(),
+				SupplierType: supplier.ToSPDX2ClientOrg(),
 			}
 		}
 
-		if len(node.Originators) > 0 {
+		if originator := firstNamedPerson(node.Originators); originator != nil {
 			// TODO(degradation): URL, Phone are lost if set
 			// TODO(degradation): If is more than one originator, it will be lost
 			p.PackageOriginator = &spdx.Originator{
-				Originator:     node.Originators[0].ToSPDX2ClientString(),
-				OriginatorType: node.Originators[0].ToSPDX2ClientOrg(),
+				Originator:     originator.ToSPDX2ClientString(),
+				OriginatorType: originator.ToSPDX2ClientOrg(),
 			}
 		}
 
@@ -713,4 +716,15 @@ func edgeTypeToSPDXRel(edgeType sbom.Edge_Type) string {
 	default:
 		return ""
 	}
+}
+
+// firstNamedPerson returns the first of the people that has a name, or nil
+// when none has.
+func firstNamedPerson(people []*sbom.Person) *sbom.Person {
+	for _, p := range people {
+		if p.GetName() != "" {
+			return p
+		}
+	}
+	return nil
 }

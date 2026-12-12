@@ -663,7 +663,8 @@ func edgeSet(nl *sbom.NodeList) map[string][]string {
 // CycloneDX states three relationships: containment through component
 // nesting, dependency through the dependency graph, and the scope trio
 // through the scope attribute. Everything else the serializer writes as a
-// dependency entry, so it comes back as dependsOn.
+// dependency entry, so it comes back as dependsOn. Inverse types come back
+// with the ends swapped, contained_by excepted.
 func TestRoundTripCDXEveryEdgeType(t *testing.T) {
 	// The scope-carrying types survive as themselves, but CycloneDX states
 	// scope as an attribute of the component, not of the relationship: the
@@ -713,6 +714,8 @@ func TestRoundTripCDXEveryEdgeType(t *testing.T) {
 				switch {
 				case scoped[edgeType]:
 					expected[fmt.Sprintf("a|%s", edgeType)] = []string{"root"}
+				case edgeType.Inverse() && edgeType != sbom.Edge_contained_by:
+					expected["b|dependsOn"] = []string{"a"}
 				default:
 					expected["a|dependsOn"] = []string{"b"}
 				}

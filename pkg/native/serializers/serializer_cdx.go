@@ -253,8 +253,25 @@ func edgeTypeToScope(t sbom.Edge_Type) (cdx.Scope, bool) {
 	}
 }
 
+// buildDependencies writes the graph as CycloneDX dependencies, where each
+// entry reads "ref depends on dependsOn". Inverse edge types state the
+// relationship from the owned node, so they are followed backwards. There is
+// one entry per ref, in the order the edges first mention it.
 func buildDependencies(nl *sbom.NodeList, components map[string]*cdx.Component) ([]cdx.Dependency, error) {
-	ret := []cdx.Dependency{}
+	refs := []string{}
+	dependsOn := map[string][]string{}
+	listed := map[[2]string]struct{}{}
+	add := func(ref, dep string) {
+		if _, ok := listed[[2]string{ref, dep}]; ok {
+			return
+		}
+		listed[[2]string{ref, dep}] = struct{}{}
+		if _, ok := dependsOn[ref]; !ok {
+			refs = append(refs, ref)
+		}
+		dependsOn[ref] = append(dependsOn[ref], dep)
+	}
+
 	for _, e := range nl.Edges {
 		// Scope-carrying relationships surface as the scope attribute of
 		// their components, they are not part of the dependency graph.
@@ -273,28 +290,35 @@ func buildDependencies(nl *sbom.NodeList, components map[string]*cdx.Component) 
 		}
 
 		// If the src does not have a bomref, skip
-		if components[e.From].BOMRef == "" {
+		from := components[e.From].BOMRef
+		if from == "" {
 			continue
 		}
-		deps := []string{}
-		dep := cdx.Dependency{
-			Ref: components[e.From].BOMRef,
-		}
+
+		// contained_by is containment too, reversing it would write the
+		// claim described above.
+		reverse := e.Type.Inverse() && e.Type != sbom.Edge_contained_by
 
 		for _, id := range e.To {
 			if _, ok := components[id]; !ok {
 				return nil, fmt.Errorf("node %q not found in components list", id)
 			}
-			if components[id].BOMRef == "" {
+			to := components[id].BOMRef
+			if to == "" {
 				continue
 			}
-			deps = append(deps, components[id].BOMRef)
+			if reverse {
+				add(to, from)
+			} else {
+				add(from, to)
+			}
 		}
-		dep.Dependencies = &deps
-		// Only add the tree if it has destinations
-		if len(deps) > 0 {
-			ret = append(ret, dep)
-		}
+	}
+
+	ret := []cdx.Dependency{}
+	for _, ref := range refs {
+		deps := dependsOn[ref]
+		ret = append(ret, cdx.Dependency{Ref: ref, Dependencies: &deps})
 	}
 	return ret, nil
 }

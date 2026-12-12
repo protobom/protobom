@@ -663,3 +663,53 @@ func TestCDXDocumentVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildDependenciesEdgeDirection(t *testing.T) {
+	components := func() map[string]*cdx.Component {
+		ret := map[string]*cdx.Component{}
+		for _, id := range []string{"app", "lib", "tool", "test-tool"} {
+			ret[id] = &cdx.Component{BOMRef: id}
+		}
+		return ret
+	}
+	dependency := func(ref string, on ...string) cdx.Dependency {
+		return cdx.Dependency{Ref: ref, Dependencies: &on}
+	}
+
+	for _, tc := range []struct {
+		name     string
+		edges    []*sbom.Edge
+		expected []cdx.Dependency
+	}{
+		{
+			name:     "forward edge keeps its direction",
+			edges:    []*sbom.Edge{{Type: sbom.Edge_dependsOn, From: "app", To: []string{"lib"}}},
+			expected: []cdx.Dependency{dependency("app", "lib")},
+		},
+		{
+			name:     "inverse edge is reversed",
+			edges:    []*sbom.Edge{{Type: sbom.Edge_buildTool, From: "tool", To: []string{"app"}}},
+			expected: []cdx.Dependency{dependency("app", "tool")},
+		},
+		{
+			name:     "inverse edge with several owners",
+			edges:    []*sbom.Edge{{Type: sbom.Edge_buildTool, From: "tool", To: []string{"app", "lib"}}},
+			expected: []cdx.Dependency{dependency("app", "tool"), dependency("lib", "tool")},
+		},
+		{
+			name: "one entry per ref without repeated targets",
+			edges: []*sbom.Edge{
+				{Type: sbom.Edge_dependsOn, From: "app", To: []string{"lib", "tool"}},
+				{Type: sbom.Edge_buildTool, From: "tool", To: []string{"app"}},
+				{Type: sbom.Edge_testTool, From: "test-tool", To: []string{"app"}},
+			},
+			expected: []cdx.Dependency{dependency("app", "lib", "tool", "test-tool")},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deps, err := buildDependencies(&sbom.NodeList{Edges: tc.edges}, components())
+			require.NoError(t, err)
+			require.Equal(t, tc.expected, deps)
+		})
+	}
+}

@@ -106,7 +106,7 @@ func (s *CDX) Serialize(bom *sbom.Document, serializeopts *native.SerializeOptio
 	doc.Version = cdxDocumentVersion(bom.Metadata.Version)
 
 	// Add the document metadata
-	md, err := buildMetadata(bom)
+	md, err := buildMetadata(bom, s.supportsManufacturer())
 	if err != nil {
 		return nil, fmt.Errorf("building metadata: %w", err)
 	}
@@ -363,7 +363,7 @@ func recurseComponentComponents(
 }
 
 // buildMetadata builds the sbom metadata
-func buildMetadata(doc *sbom.Document) (*cdx.Metadata, error) {
+func buildMetadata(doc *sbom.Document, withManufacturer bool) (*cdx.Metadata, error) {
 	metadata := cdx.Metadata{
 		Component: &cdx.Component{},
 	}
@@ -372,16 +372,15 @@ func buildMetadata(doc *sbom.Document) (*cdx.Metadata, error) {
 		return nil, fmt.Errorf("protobom metadata is nil")
 	}
 
-	if len(doc.GetMetadata().GetAuthors()) > 0 {
-		var authors []cdx.OrganizationalContact
-		for _, bomauthor := range doc.GetMetadata().GetAuthors() {
-			authors = append(authors, cdx.OrganizationalContact{
-				Name:  bomauthor.Name,
-				Email: bomauthor.Email,
-				Phone: bomauthor.Phone,
-			})
-		}
-		metadata.Authors = &authors
+	// The first author that is an organization is the BOM's manufacturer,
+	// where the version has one (1.6); everyone else is listed as an
+	// author.
+	// TODO(degradation): the URL and org flag of an author written as a
+	// contact cannot be stated on it.
+	manufacturer, people := splitManufacturer(doc.GetMetadata().GetAuthors(), withManufacturer)
+	metadata.Manufacturer = manufacturer
+	if len(people) > 0 {
+		metadata.Authors = &people
 	}
 
 	if len(doc.Metadata.DocumentTypes) > 0 {
@@ -598,45 +597,20 @@ func (s *CDX) nodeToComponent(n *sbom.Node) *cdx.Component {
 
 	if n.Suppliers != nil && len(n.GetSuppliers()) > 0 {
 		// TODO(degradation): CDX type Component only supports one Supplier while protobom supports multiple
-		// TODO(degradation): The supplier's own email and phone have no
-		// place on a CycloneDX organizational entity, and a person
-		// supplier is written as an organization.
-
-		nodesupplier := n.GetSuppliers()[0]
-		oe := cdx.OrganizationalEntity{
-			Name: nodesupplier.GetName(),
-		}
-		if nodesupplier.GetUrl() != "" {
-			oe.URL = &[]string{nodesupplier.GetUrl()}
-		}
-		if nodesupplier.Contacts != nil {
-			var contacts []cdx.OrganizationalContact
-			for _, nodecontact := range nodesupplier.GetContacts() {
-				newcontact := cdx.OrganizationalContact{
-					Name:  nodecontact.GetName(),
-					Email: nodecontact.GetEmail(),
-					Phone: nodecontact.GetPhone(),
-				}
-				contacts = append(contacts, newcontact)
-			}
-			oe.Contact = &contacts
-		}
-		c.Supplier = &oe
+		// TODO(degradation): a person supplier is written as an
+		// organization, and its own email and phone, which the entity has
+		// no place for, are kept only when it names no contact.
+		c.Supplier = personToEntity(n.GetSuppliers()[0])
 	}
 
-	if len(n.Originators) > 0 {
-		// The originators map to the component authors, a 1.6 addition the
-		// encoder drops for older versions.
-		// TODO(degradation): an originator's URL and org flag cannot be
-		// stated on a CycloneDX contact.
-		var authors []cdx.OrganizationalContact
-		for _, o := range n.Originators {
-			authors = append(authors, cdx.OrganizationalContact{
-				Name:  o.Name,
-				Email: o.Email,
-				Phone: o.Phone,
-			})
-		}
+	// The first originator that is an organization is the component's
+	// manufacturer; the others map to the component authors. Both are 1.6
+	// additions the encoder drops for older versions.
+	// TODO(degradation): the URL and org flag of an originator written as
+	// an author cannot be stated on a CycloneDX contact.
+	manufacturer, authors := splitManufacturer(n.GetOriginators(), s.supportsManufacturer())
+	c.Manufacturer = manufacturer
+	if len(authors) > 0 {
 		c.Authors = &authors
 	}
 
@@ -666,6 +640,58 @@ func (s *CDX) nodeToComponent(n *sbom.Node) *cdx.Component {
 // addURLReference appends an external reference of the given type pointing to
 // url, unless url is empty or the component already references it with the
 // same type.
+// splitManufacturer tells apart, in a list of people, the manufacturer
+// CycloneDX has one slot for (the first organization) from those it lists
+// as contacts: everyone else, in order. A version without the slot lists
+// everyone as a contact.
+func splitManufacturer(people []*sbom.Person, withManufacturer bool) (*cdx.OrganizationalEntity, []cdx.OrganizationalContact) {
+	var manufacturer *cdx.OrganizationalEntity
+	var contacts []cdx.OrganizationalContact
+	for _, person := range people {
+		if withManufacturer && person.GetIsOrg() && manufacturer == nil {
+			manufacturer = personToEntity(person)
+			continue
+		}
+		contacts = append(contacts, cdx.OrganizationalContact{
+			Name:  person.GetName(),
+			Email: person.GetEmail(),
+			Phone: person.GetPhone(),
+		})
+	}
+	return manufacturer, contacts
+}
+
+// personToEntity writes a person as a CycloneDX organizational entity, its
+// contacts under it. An entity has no email or phone of its own: an
+// organization that states them and names no contact gets one contact
+// carrying them, so they are not lost.
+func personToEntity(person *sbom.Person) *cdx.OrganizationalEntity {
+	entity := &cdx.OrganizationalEntity{
+		Name: person.GetName(),
+	}
+	if person.GetUrl() != "" {
+		entity.URL = &[]string{person.GetUrl()}
+	}
+	var contacts []cdx.OrganizationalContact
+	for _, contact := range person.GetContacts() {
+		contacts = append(contacts, cdx.OrganizationalContact{
+			Name:  contact.GetName(),
+			Email: contact.GetEmail(),
+			Phone: contact.GetPhone(),
+		})
+	}
+	if len(contacts) == 0 && (person.GetEmail() != "" || person.GetPhone() != "") {
+		contacts = append(contacts, cdx.OrganizationalContact{
+			Email: person.GetEmail(),
+			Phone: person.GetPhone(),
+		})
+	}
+	if len(contacts) > 0 {
+		entity.Contact = &contacts
+	}
+	return entity
+}
+
 func (s *CDX) addURLReference(c *cdx.Component, location string, t sbom.ExternalReference_ExternalReferenceType) {
 	if location == "" {
 		return
@@ -889,6 +915,13 @@ func (s *CDX) statesConcludedLicense(n *sbom.Node) bool {
 
 // supportsLicenseAcknowledgment reports whether the CycloneDX version being
 // written can mark a license with an acknowledgement (1.6 and later).
+// supportsManufacturer says if the version being written has a
+// manufacturer on the BOM and on a component, a 1.6 addition.
+func (s *CDX) supportsManufacturer() bool {
+	version, err := cdxformats.ParseVersion(s.version)
+	return err == nil && version >= cdx.SpecVersion1_6
+}
+
 func (s *CDX) supportsLicenseAcknowledgment() bool {
 	version, err := cdxformats.ParseVersion(s.version)
 	return err == nil && version >= cdx.SpecVersion1_6

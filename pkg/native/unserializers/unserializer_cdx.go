@@ -110,6 +110,12 @@ func (u *CDX) Unserialize(r io.Reader, _ *native.UnserializeOptions, _ interface
 				md.Date = timestamppb.New(t)
 			}
 		}
+		// The manufacturer is the organization that created the BOM: an
+		// author as much as the people listed and ahead of them, the one an SPDX
+		// document names as an organization in its creators.
+		if manufacturer := u.entityToPerson(bom.Metadata.Manufacturer); manufacturer != nil {
+			md.Authors = append(md.Authors, manufacturer)
+		}
 		if bom.Metadata.Authors != nil {
 			for _, author := range *bom.Metadata.Authors {
 				md.Authors = append(md.Authors, &sbom.Person{
@@ -299,26 +305,15 @@ func (u *CDX) componentToNode(c *cdx.Component, autoIDs map[string]int) (*sbom.N
 
 	// The CycloneDX supplier is an organizational entity, so the person
 	// read back is always marked as an organization.
-	if c.Supplier != nil {
-		supplier := &sbom.Person{
-			Name:  c.Supplier.Name,
-			IsOrg: true,
-		}
-		if c.Supplier.URL != nil && len(*c.Supplier.URL) > 0 {
-			// TODO(degradation): protobom holds a single URL per person,
-			// any additional entity URLs are dropped.
-			supplier.Url = (*c.Supplier.URL)[0]
-		}
-		if c.Supplier.Contact != nil {
-			for _, contact := range *c.Supplier.Contact {
-				supplier.Contacts = append(supplier.Contacts, &sbom.Person{
-					Name:  contact.Name,
-					Email: contact.Email,
-					Phone: contact.Phone,
-				})
-			}
-		}
+	if supplier := u.entityToPerson(c.Supplier); supplier != nil {
 		node.Suppliers = []*sbom.Person{supplier}
+	}
+
+	// The manufacturer is the organization that created the component,
+	// what SPDX calls its originator. It goes first, ahead of the people
+	// the component lists as authors.
+	if manufacturer := u.entityToPerson(c.Manufacturer); manufacturer != nil {
+		node.Originators = append(node.Originators, manufacturer)
 	}
 
 	node.PrimaryPurpose = []sbom.Purpose{u.componentTypeToPurpose(c.Type)}
@@ -638,6 +633,34 @@ func namedLifecycleToSBOMType(name string) *sbom.DocumentType_SBOMType {
 
 // componentTypeToPurpose converts the protobom catalog of purposes to the cyclonedx
 // component type.
+// entityToPerson reads a CycloneDX organizational entity (a supplier, a
+// manufacturer) as a person marked as an organization, its contacts under
+// it. A nil entity reads as nil.
+func (u *CDX) entityToPerson(entity *cdx.OrganizationalEntity) *sbom.Person {
+	if entity == nil {
+		return nil
+	}
+	person := &sbom.Person{
+		Name:  entity.Name,
+		IsOrg: true,
+	}
+	if entity.URL != nil && len(*entity.URL) > 0 {
+		// TODO(degradation): protobom holds a single URL per person,
+		// any additional entity URLs are dropped.
+		person.Url = (*entity.URL)[0]
+	}
+	if entity.Contact != nil {
+		for _, contact := range *entity.Contact {
+			person.Contacts = append(person.Contacts, &sbom.Person{
+				Name:  contact.Name,
+				Email: contact.Email,
+				Phone: contact.Phone,
+			})
+		}
+	}
+	return person
+}
+
 func (u *CDX) componentTypeToPurpose(cType cdx.ComponentType) sbom.Purpose {
 	// CycloneDX 1.5 types: "application", "framework", "library", "container",
 	// "platform", "operating-system", "device", "device-driver", "firmware",

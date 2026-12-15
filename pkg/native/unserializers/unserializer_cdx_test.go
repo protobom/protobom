@@ -7,6 +7,7 @@ import (
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/protobom/protobom/pkg/sbom"
 )
@@ -350,6 +351,57 @@ func TestUnserializeSupplier(t *testing.T) {
 			},
 		},
 	}, root.Suppliers)
+}
+
+// TestUnserializeManufacturer checks that the organization that created
+// the BOM is read as one of its authors and the one that created a
+// component as one of its originators, each ahead of the people listed
+// and with its URL and contacts.
+func TestUnserializeManufacturer(t *testing.T) {
+	cdxu := NewCDX("1.6", cdxUnserializerTestEncoding)
+	doc, err := cdxu.Unserialize(strings.NewReader(`{
+		"bomFormat": "CycloneDX",
+		"specVersion": "1.6",
+		"version": 1,
+		"metadata": {
+			"authors": [{"name": "Jane Doe", "email": "jane@acme.example"}],
+			"manufacturer": {
+				"name": "Acme Inc",
+				"url": ["https://acme.example"],
+				"contact": [{"email": "sbom@acme.example"}]
+			},
+			"component": {
+				"bom-ref": "root",
+				"type": "application",
+				"name": "an app",
+				"authors": [{"name": "John Roe"}],
+				"manufacturer": {
+					"name": "Upstream Project",
+					"url": ["https://upstream.example"]
+				}
+			}
+		}
+	}`), nil, nil)
+	require.NoError(t, err)
+
+	require.Len(t, doc.Metadata.Authors, 2)
+	require.True(t, proto.Equal(&sbom.Person{
+		Name:     "Acme Inc",
+		IsOrg:    true,
+		Url:      "https://acme.example",
+		Contacts: []*sbom.Person{{Email: "sbom@acme.example"}},
+	}, doc.Metadata.Authors[0]), "%v", doc.Metadata.Authors[0])
+	require.Equal(t, "Jane Doe", doc.Metadata.Authors[1].Name)
+
+	root := doc.NodeList.GetNodeByID("root")
+	require.NotNil(t, root)
+	require.Len(t, root.Originators, 2)
+	require.True(t, proto.Equal(&sbom.Person{
+		Name:  "Upstream Project",
+		IsOrg: true,
+		Url:   "https://upstream.example",
+	}, root.Originators[0]), "%v", root.Originators[0])
+	require.Equal(t, "John Roe", root.Originators[1].Name)
 }
 
 // TestUnserializeTools checks the reading of the document creation tools.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/prototext"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/protobom/protobom/pkg/formats"
 	"github.com/protobom/protobom/pkg/native"
@@ -105,7 +106,9 @@ func TestRoundTripCDXTools(t *testing.T) {
 // TestRoundTripCDXAuthors writes a document's authors and reads them back.
 // A CycloneDX author is an organizational contact holding only name, email
 // and phone, so those fields survive; a person's URL, org flag and contacts
-// have nowhere to go and are dropped on write.
+// have nowhere to go and are dropped on write. From 1.6 the BOM has a
+// manufacturer, where an author that is an organization goes whole: it
+// reads back first, its email on a contact.
 func TestRoundTripCDXAuthors(t *testing.T) {
 	for _, format := range []formats.Format{
 		formats.CDX14JSON,
@@ -142,12 +145,88 @@ func TestRoundTripCDXAuthors(t *testing.T) {
 			reread, err := reader.New().ParseStream(bytes.NewReader(buf.Bytes()))
 			require.NoError(t, err)
 
-			require.Equal(t, []*sbom.Person{
+			want := []*sbom.Person{
 				{Name: "Jane Doe", Email: "jane@example.com", Phone: "555-1234"},
 				// TODO(degradation): the URL and the org flag cannot be
 				// stated on a CycloneDX author contact.
 				{Name: "Acme Inc", Email: "sbom@acme.example"},
-			}, reread.Metadata.Authors)
+			}
+			if format == formats.CDX16JSON || format == formats.CDX17JSON {
+				want = []*sbom.Person{
+					{
+						Name: "Acme Inc", IsOrg: true, Url: "https://acme.example",
+						Contacts: []*sbom.Person{{Email: "sbom@acme.example"}},
+					},
+					{Name: "Jane Doe", Email: "jane@example.com", Phone: "555-1234"},
+				}
+			}
+			require.Len(t, reread.Metadata.Authors, len(want))
+			for i := range want {
+				require.True(t, proto.Equal(want[i], reread.Metadata.Authors[i]), "author %d: %v", i, reread.Metadata.Authors[i])
+			}
+		})
+	}
+}
+
+// TestRoundTripCDXManufacturer writes a node's originators and reads them
+// back. From 1.6 a component has a manufacturer, the organization that
+// created it, and authors, the people: the first originator that is an
+// organization goes to the first, whole, and the others to the second.
+// An organization that states an email and names no contact gets a
+// contact carrying it. Before 1.6 a component has neither field.
+func TestRoundTripCDXManufacturer(t *testing.T) {
+	for _, tc := range []struct {
+		format formats.Format
+		want   []*sbom.Person
+	}{
+		{formats.CDX15JSON, nil},
+		{formats.CDX16JSON, []*sbom.Person{
+			{
+				Name: "Acme Inc", IsOrg: true, Url: "https://acme.example",
+				Contacts: []*sbom.Person{{Email: "security@acme.example"}},
+			},
+			{Name: "Jane Doe", Email: "jane@example.com"},
+		}},
+	} {
+		t.Run(string(tc.format), func(t *testing.T) {
+			original := &sbom.Document{
+				Metadata: &sbom.Metadata{
+					Id: "urn:uuid:11111111-2222-3333-4444-555555555555",
+				},
+				NodeList: &sbom.NodeList{
+					Nodes: []*sbom.Node{
+						{
+							Id:   "root",
+							Type: sbom.Node_PACKAGE,
+							Name: "a package",
+							Originators: []*sbom.Person{
+								{Name: "Jane Doe", Email: "jane@example.com"},
+								{Name: "Acme Inc", IsOrg: true, Email: "security@acme.example", Url: "https://acme.example"},
+							},
+						},
+					},
+					Edges:        []*sbom.Edge{},
+					RootElements: []string{"root"},
+				},
+			}
+
+			var buf bytes.Buffer
+			require.NoError(t, writer.New().WriteStreamWithOptions(
+				original, &buf, &writer.Options{
+					Format:        tc.format,
+					RenderOptions: &native.RenderOptions{Indent: 2},
+				},
+			))
+
+			reread, err := reader.New().ParseStream(bytes.NewReader(buf.Bytes()))
+			require.NoError(t, err)
+
+			root := reread.NodeList.GetNodeByID("root")
+			require.NotNil(t, root)
+			require.Len(t, root.Originators, len(tc.want))
+			for i := range tc.want {
+				require.True(t, proto.Equal(tc.want[i], root.Originators[i]), "originator %d: %v", i, root.Originators[i])
+			}
 		})
 	}
 }
@@ -156,7 +235,7 @@ func TestRoundTripCDXAuthors(t *testing.T) {
 // CycloneDX holds a single supplier, an organizational entity: the first
 // supplier survives with its name, URL and contacts, comes back marked as
 // an organization, and its own email and phone are dropped, as the entity
-// has no fields for them.
+// has no fields for them and this one names a contact.
 func TestRoundTripCDXSupplier(t *testing.T) {
 	for _, format := range []formats.Format{
 		formats.CDX14JSON,

@@ -814,3 +814,56 @@ func TestSPDX23LicenseListVersion(t *testing.T) {
 	require.Equal(t, licenselist.ShortVersion(), spdxDoc.CreationInfo.LicenseListVersion)
 	require.Regexp(t, `^\d+\.\d+$`, spdxDoc.CreationInfo.LicenseListVersion)
 }
+
+// A supplier or originator without a name (an SPDX 3 agent has none to
+// begin with) cannot be written as an SPDX 2 actor. It is left out, and
+// the document is still written.
+func TestSPDX2NamelessSupplierAndOriginator(t *testing.T) {
+	bom := &sbom.Document{
+		Metadata: &sbom.Metadata{Id: "https://example.com/doc"},
+		NodeList: &sbom.NodeList{
+			Nodes: []*sbom.Node{
+				{
+					Id:          "pkg-a",
+					Type:        sbom.Node_PACKAGE,
+					Name:        "a",
+					Suppliers:   []*sbom.Person{{IsOrg: true}},
+					Originators: []*sbom.Person{{}},
+				},
+				{
+					Id:          "pkg-b",
+					Type:        sbom.Node_PACKAGE,
+					Name:        "b",
+					Suppliers:   []*sbom.Person{{}, {Name: "Acme", IsOrg: true}},
+					Originators: []*sbom.Person{{}, {Name: "Jane", Email: "jane@example.com"}},
+				},
+			},
+		},
+	}
+	for name, serializer := range map[string]native.Serializer{
+		"2.3": NewSPDX23(),
+		"2.2": NewSPDX22(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc, err := serializer.Serialize(bom, &native.SerializeOptions{}, nil)
+			require.NoError(t, err)
+			out, err := json.Marshal(doc)
+			require.NoError(t, err)
+
+			var parsed struct {
+				Packages []struct {
+					Name       string `json:"name"`
+					Supplier   string `json:"supplier"`
+					Originator string `json:"originator"`
+				} `json:"packages"`
+			}
+			require.NoError(t, json.Unmarshal(out, &parsed))
+			got := map[string][2]string{}
+			for _, p := range parsed.Packages {
+				got[p.Name] = [2]string{p.Supplier, p.Originator}
+			}
+			require.Equal(t, [2]string{"", ""}, got["a"])
+			require.Equal(t, [2]string{"Organization: Acme", "Person: Jane (jane@example.com)"}, got["b"])
+		})
+	}
+}

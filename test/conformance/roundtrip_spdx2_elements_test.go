@@ -152,3 +152,45 @@ func TestRoundTripSPDX2Tools(t *testing.T) {
 		})
 	}
 }
+
+// TestRoundTripSPDX2Hashes walks every hash algorithm through the SPDX 2.3
+// encodings. The two SPDX 2 mappings are written as separate switches, so a
+// name present in one and missing from the other silently drops the hash.
+// The SPDX 2.2 encodings are left out on purpose: downgradeDocument drops
+// the algorithms 2.3 added, which has its own coverage.
+func TestRoundTripSPDX2Hashes(t *testing.T) {
+	// Algorithms SPDX 2 has no name for are dropped on write.
+	droppedAlgos := map[sbom.HashAlgorithm]bool{
+		sbom.HashAlgorithm_UNKNOWN:      true,
+		sbom.HashAlgorithm_STREEBOG_256: true,
+		sbom.HashAlgorithm_STREEBOG_512: true,
+	}
+
+	for value, name := range sbom.HashAlgorithm_name {
+		algo := sbom.HashAlgorithm(value)
+		hashes := map[int32]string{value: "0123456789abcdef"}
+		original := &sbom.Document{
+			Metadata: &sbom.Metadata{Id: "https://example.com/spdxdocs/hashes#DOCUMENT"},
+			NodeList: &sbom.NodeList{
+				Nodes: []*sbom.Node{
+					{Id: "pkg", Type: sbom.Node_PACKAGE, Name: "pkg", Hashes: hashes},
+				},
+				Edges:        []*sbom.Edge{},
+				RootElements: []string{"pkg"},
+			},
+		}
+		for _, format := range []formats.Format{formats.SPDX23JSON, formats.SPDX23TV} {
+			t.Run(name+"/"+string(format), func(t *testing.T) {
+				got := spdx2RoundTrip(t, original, format).NodeList.GetNodeByID("pkg")
+				require.NotNil(t, got)
+				if droppedAlgos[algo] {
+					require.Empty(t, got.Hashes,
+						"%s has no SPDX 2 name, the hash should be dropped", name)
+					return
+				}
+				require.Equal(t, hashes, got.Hashes,
+					"%s does not survive a trip through %s", name, format)
+			})
+		}
+	}
+}

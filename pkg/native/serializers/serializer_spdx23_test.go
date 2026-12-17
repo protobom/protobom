@@ -867,3 +867,52 @@ func TestSPDX2NamelessSupplierAndOriginator(t *testing.T) {
 		})
 	}
 }
+
+// An author without a name (an SPDX 3 agent has none to begin with) and a
+// tool without one cannot be written as SPDX 2 creators. They are left
+// out, and the document is still written.
+func TestSPDX2NamelessCreators(t *testing.T) {
+	bom := &sbom.Document{
+		Metadata: &sbom.Metadata{
+			Id: "https://example.com/doc",
+			Authors: []*sbom.Person{
+				{},
+				{IsOrg: true},
+				{Email: "nameless@example.com"},
+				{Name: "Jane", Email: "jane@example.com"},
+				{Name: "Acme", IsOrg: true},
+			},
+			Tools: []*sbom.Tool{
+				{},
+				{Version: "1.0.0"},
+				{Name: "scanner", Version: "1.0.0"},
+			},
+		},
+		NodeList: &sbom.NodeList{},
+	}
+	for name, serializer := range map[string]native.Serializer{
+		"2.3": NewSPDX23(),
+		"2.2": NewSPDX22(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc, err := serializer.Serialize(bom, &native.SerializeOptions{}, nil)
+			require.NoError(t, err)
+			out, err := json.Marshal(doc)
+			require.NoError(t, err)
+
+			var parsed struct {
+				CreationInfo struct {
+					Creators []string `json:"creators"`
+				} `json:"creationInfo"`
+			}
+			require.NoError(t, json.Unmarshal(out, &parsed))
+			require.Len(t, parsed.CreationInfo.Creators, 4)
+			require.Regexp(t, `^Tool: protobom-`, parsed.CreationInfo.Creators[0])
+			require.Equal(t, []string{
+				"Tool: scanner-1.0.0",
+				"Person: Jane (jane@example.com)",
+				"Organization: Acme",
+			}, parsed.CreationInfo.Creators[1:])
+		})
+	}
+}

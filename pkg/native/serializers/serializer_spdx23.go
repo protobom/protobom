@@ -215,6 +215,13 @@ func (s *SPDX23) Serialize(bom *sbom.Document, serializeopts *native.SerializeOp
 			continue
 		}
 
+		// SPDX writes a creator as its name, so a tool or an author without
+		// one cannot be written: tools-golang refuses to encode the empty
+		// string, which would fail the whole document.
+		if t.GetName() == "" {
+			continue
+		}
+
 		// TODO(degradation): SPDX is prescriptive on how this field is structured
 		// it is a tool identifier word separated from the version with a dash.
 		// We should transform the field value
@@ -233,6 +240,10 @@ func (s *SPDX23) Serialize(bom *sbom.Document, serializeopts *native.SerializeOp
 	}
 
 	for _, a := range bom.Metadata.Authors {
+		if a.GetName() == "" {
+			continue
+		}
+
 		// TODO(degradation): SPDX is prescriptive on how this field is structured:
 		// it is an Author (person or org) identifier word and an optional email field in parentheses.
 		// We should transform the field value

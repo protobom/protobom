@@ -3,6 +3,7 @@ package sbom
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // NodeIdentity reports whether two nodes describe the same component. It
@@ -25,7 +26,7 @@ func SameComponent(a, b *Node) bool {
 		if !ok || av == "" || bv == "" {
 			continue
 		}
-		if av != bv {
+		if !strings.EqualFold(av, bv) {
 			return false
 		}
 		shared = true
@@ -98,7 +99,7 @@ func (nl *NodeList) Dedupe(same NodeIdentity) map[string]string {
 	for i, n := range nodes {
 		for algo, v := range n.GetHashes() {
 			if v != "" {
-				key := fmt.Sprintf("h:%d:%s", algo, v)
+				key := fmt.Sprintf("h:%d:%s", algo, strings.ToLower(v))
 				groups[key] = append(groups[key], i)
 			}
 		}

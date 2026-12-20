@@ -492,7 +492,7 @@ func (n *Node) HashesMatch(th map[int32]string) bool {
 // same artifact, whatever else they have in common.
 func (n *Node) HashesConflict(n2 *Node) bool {
 	for algo, v := range n.GetHashes() {
-		if v2, ok := n2.GetHashes()[algo]; ok && v != "" && v2 != "" && v != v2 {
+		if v2, ok := n2.GetHashes()[algo]; ok && v != "" && v2 != "" && !strings.EqualFold(v, v2) {
 			return true
 		}
 	}

@@ -605,13 +605,25 @@ func (s *CDX) nodeToComponent(n *sbom.Node) *cdx.Component {
 
 	// The first originator that is an organization is the component's
 	// manufacturer; the others map to the component authors. Both are 1.6
-	// additions the encoder drops for older versions.
+	// additions the encoder drops for older versions, which state the
+	// author as a single string instead.
 	// TODO(degradation): the URL and org flag of an originator written as
 	// an author cannot be stated on a CycloneDX contact.
 	manufacturer, authors := splitManufacturer(n.GetOriginators(), s.supportsManufacturer())
 	c.Manufacturer = manufacturer
-	if len(authors) > 0 {
-		c.Authors = &authors
+	if s.supportsComponentAuthors() {
+		if len(authors) > 0 {
+			c.Authors = &authors
+		}
+	} else {
+		// TODO(degradation): only the first originator is written, and
+		// its phone and URL are lost.
+		for _, o := range authors {
+			if author := cdxformats.FormatAuthor(o.Name, o.Email); author != "" {
+				c.Author = author
+				break
+			}
+		}
 	}
 
 	c.Copyright = n.GetCopyright()
@@ -923,6 +935,14 @@ func (s *CDX) supportsManufacturer() bool {
 }
 
 func (s *CDX) supportsLicenseAcknowledgment() bool {
+	version, err := cdxformats.ParseVersion(s.version)
+	return err == nil && version >= cdx.SpecVersion1_6
+}
+
+// supportsComponentAuthors reports whether the CycloneDX version being
+// written has the list of component authors (1.6 and later). Older versions
+// state the author as a string.
+func (s *CDX) supportsComponentAuthors() bool {
 	version, err := cdxformats.ParseVersion(s.version)
 	return err == nil && version >= cdx.SpecVersion1_6
 }

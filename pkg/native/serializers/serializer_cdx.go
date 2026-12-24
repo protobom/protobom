@@ -281,8 +281,8 @@ func buildDependencies(nl *sbom.NodeList, components map[string]*cdx.Component) 
 		// Containment is structural data: it is already expressed through
 		// the component nesting, so it does not belong in the dependency
 		// graph. Writing it there would claim the parent depends on
-		// everything it contains.
-		if e.Type == sbom.Edge_contains {
+		// everything it contains, or the other way round for contained_by.
+		if e.Type == sbom.Edge_contains || e.Type == sbom.Edge_contained_by {
 			continue
 		}
 		if _, ok := components[e.From]; !ok {
@@ -295,9 +295,7 @@ func buildDependencies(nl *sbom.NodeList, components map[string]*cdx.Component) 
 			continue
 		}
 
-		// contained_by is containment too, reversing it would write the
-		// claim described above.
-		reverse := e.Type.Inverse() && e.Type != sbom.Edge_contained_by
+		reverse := e.Type.Inverse()
 
 		for _, id := range e.To {
 			if _, ok := components[id]; !ok {

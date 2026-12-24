@@ -697,6 +697,22 @@ func TestBuildDependenciesEdgeDirection(t *testing.T) {
 			expected: []cdx.Dependency{dependency("app", "tool"), dependency("lib", "tool")},
 		},
 		{
+			name: "containment in either direction is not a dependency",
+			edges: []*sbom.Edge{
+				{Type: sbom.Edge_contains, From: "app", To: []string{"lib"}},
+				{Type: sbom.Edge_contained_by, From: "lib", To: []string{"app"}},
+			},
+			expected: []cdx.Dependency{},
+		},
+		{
+			name: "contained_by does not add a reverse edge to a real dependency",
+			edges: []*sbom.Edge{
+				{Type: sbom.Edge_dependencyOf, From: "lib", To: []string{"app"}},
+				{Type: sbom.Edge_contained_by, From: "lib", To: []string{"app"}},
+			},
+			expected: []cdx.Dependency{dependency("app", "lib")},
+		},
+		{
 			name: "one entry per ref without repeated targets",
 			edges: []*sbom.Edge{
 				{Type: sbom.Edge_dependsOn, From: "app", To: []string{"lib", "tool"}},

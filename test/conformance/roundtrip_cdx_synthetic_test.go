@@ -714,7 +714,9 @@ func TestRoundTripCDXEveryEdgeType(t *testing.T) {
 				switch {
 				case scoped[edgeType]:
 					expected[fmt.Sprintf("a|%s", edgeType)] = []string{"root"}
-				case edgeType.Inverse() && edgeType != sbom.Edge_contained_by:
+				case edgeType == sbom.Edge_contained_by:
+					// Containment is structural, so it adds no dependency.
+				case edgeType.Inverse():
 					expected["b|dependsOn"] = []string{"a"}
 				default:
 					expected["a|dependsOn"] = []string{"b"}

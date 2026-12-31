@@ -173,13 +173,19 @@ func TestRoundTripCDXAuthors(t *testing.T) {
 // created it, and authors, the people: the first originator that is an
 // organization goes to the first, whole, and the others to the second.
 // An organization that states an email and names no contact gets a
-// contact carrying it. Before 1.6 a component has neither field.
+// contact carrying it. Before 1.6 a component has neither field, only an
+// author string, which states the first originator by name and email.
 func TestRoundTripCDXManufacturer(t *testing.T) {
 	for _, tc := range []struct {
 		format formats.Format
 		want   []*sbom.Person
 	}{
-		{formats.CDX15JSON, nil},
+		// TODO(degradation): before 1.6 only the first originator is
+		// written, as the author string, and its organization flag, URL and
+		// contacts are lost.
+		{formats.CDX15JSON, []*sbom.Person{
+			{Name: "Jane Doe", Email: "jane@example.com"},
+		}},
 		{formats.CDX16JSON, []*sbom.Person{
 			{
 				Name: "Acme Inc", IsOrg: true, Url: "https://acme.example",

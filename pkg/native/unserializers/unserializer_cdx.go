@@ -297,7 +297,7 @@ func (u *CDX) componentToNode(c *cdx.Component, autoIDs map[string]int) (*sbom.N
 		Description:        c.Description,
 		Attribution:        []string{},
 		Suppliers:          []*sbom.Person{},
-		Originators:        []*sbom.Person{}, // TODO
+		Originators:        []*sbom.Person{},
 		ExternalReferences: []*sbom.ExternalReference{},
 		Identifiers:        map[int32]string{},
 		FileTypes:          []string{},
@@ -364,6 +364,21 @@ func (u *CDX) componentToNode(c *cdx.Component, autoIDs map[string]int) (*sbom.N
 				Name:  author.Name,
 				Email: author.Email,
 				Phone: author.Phone,
+			})
+		}
+	}
+
+	// CycloneDX 1.2 to 1.5 state the author of a component as a string, which
+	// 1.6 deprecated for the authors list. It is the same originator, unless
+	// the list already states it.
+	if author := strings.TrimSpace(c.Author); author != "" {
+		name, email := cdxformats.ParseAuthor(author)
+		if !slices.ContainsFunc(node.Originators, func(p *sbom.Person) bool {
+			return p.Name == name && p.Email == email
+		}) {
+			node.Originators = append(node.Originators, &sbom.Person{
+				Name:  name,
+				Email: email,
 			})
 		}
 	}

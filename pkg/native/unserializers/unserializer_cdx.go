@@ -52,10 +52,12 @@ func (u *CDX) Unserialize(r io.Reader, _ *native.UnserializeOptions, _ interface
 		version = 1
 	}
 
+	// The date is left unset until the document states a timestamp: it is
+	// optional in CycloneDX, and a zero timestamp would date the document
+	// at the Unix epoch in every format it is written in.
 	md := &sbom.Metadata{
 		Id:      bom.SerialNumber,
 		Version: fmt.Sprintf("%d", version),
-		Date:    &timestamppb.Timestamp{},
 		Tools:   []*sbom.Tool{},
 		Authors: []*sbom.Person{},
 	}
